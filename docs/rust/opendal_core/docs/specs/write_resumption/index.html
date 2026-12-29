@@ -1,0 +1,48 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Write resumption"><title>opendal_core::docs::specs::write_resumption - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../../" data-static-root-path="../../../../static.files/" data-current-crate="opendal_core" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.0-nightly (1303417c4 2026-09-21)" data-channel="nightly" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js"><script src="../../../../static.files/storage-41dd4d93.js"></script><script defer="" src="../sidebar-items.js"></script><script defer="" src="../../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc mod"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Module write_resumption</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><a class="logo-container" href="../../../../opendal_core/index.html"><img src="/img/logo.svg" alt="logo"></a><h2><a href="../../../../opendal_core/index.html">opendal_<wbr>core</a><span class="version">0.60.0</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">Module write_<wbr>resumption</a></h2><h3><a href="#">Sections</a></h3><ul class="block top-toc"><li><a href="#write-resumption" title="Write resumption">Write resumption</a><ul><li><a href="#saving-a-checkpoint" title="Saving a checkpoint">Saving a checkpoint</a></li><li><a href="#restarting-a-transfer" title="Restarting a transfer">Restarting a transfer</a></li><li><a href="#s3-multipart-boundaries" title="S3 multipart boundaries">S3 multipart boundaries</a></li></ul></li></ul></section><div id="rustdoc-modnav"><h2><a href="../index.html">In opendal_<wbr>core::<wbr>docs::<wbr>specs</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../../../index.html">opendal_core</a>::<wbr><a href="../../index.html">docs</a>::<wbr><a href="../index.html">specs</a></div><h1>Module <span>write_<wbr>resumption</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../../../src/opendal_core/docs/specs/mod.rs.html#33">Source</a> </span></div><details class="toggle top-doc" open=""><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><h2 id="write-resumption"><a class="doc-anchor" href="#write-resumption">§</a>Write resumption</h2>
+<p>A stack with <code>write_with_resume_token</code> can reopen a pending upload in a new
+process. A checkpoint identifies the upload session. The service determines
+which bytes can be reused when a writer reopens it.</p>
+<h3 id="saving-a-checkpoint"><a class="doc-anchor" href="#saving-a-checkpoint">§</a>Saving a checkpoint</h3>
+<p>A fresh writer starts at position zero. Reading <code>resume_token</code> performs no
+I/O. It returns no token until the service starts an upload session. Small
+writes can complete in one request without producing a checkpoint. Buffering
+can delay session creation across several writes. Save the token when it
+becomes available, including after a failed write. An adapter that takes
+ownership of the writer can prevent the caller from observing that token.</p>
+<p>The position counts accepted bytes, including buffered writes and copies.
+Append counts only bytes accepted by this handle. The position of a running
+writer can exceed the durable prefix.</p>
+<h3 id="restarting-a-transfer"><a class="doc-anchor" href="#restarting-a-transfer">§</a>Restarting a transfer</h3>
+<ol>
+<li>Stop the original writer. Keep the source unchanged and use one writer at
+a time. Reopen the same service, root and path with the saved token and
+matching options, including metadata, conditions and checksum intent.
+The caller remains responsible for matching options that the service
+cannot verify.</li>
+<li>Opening the writer queries the service. The new position is the length of
+the contiguous, reusable prefix starting at byte zero. A gap or a short
+final part can require replaying bytes that reached the service.</li>
+<li>Seek the source to the <strong>new</strong> position and write the remaining bytes.
+Close to commit, or abort to request cleanup. Either success clears the
+checkpoint. Dropping the writer leaves cleanup to the service or caller.</li>
+</ol>
+<p>Treat tokens as sensitive opaque strings. The service owns their lifetime.
+An expired or missing session returns <code>NotFound</code> during open. If the previous
+commit outcome was uncertain, check the destination before starting over.
+Unsupported stacks return <code>Unsupported</code> for checkpoint access or resumption.
+Combining append with a token returns <code>ConfigInvalid</code>. Presigning a resumed
+write returns <code>Unsupported</code>.</p>
+<h3 id="s3-multipart-boundaries"><a class="doc-anchor" href="#s3-multipart-boundaries">§</a>S3 multipart boundaries</h3>
+<p>Set a nonzero chunk size when starting a transfer to reuse multiple parts.
+The S3 checkpoint records the effective size after applying service limits.
+Omit the chunk size on restart to restore it, or specify the same effective
+size. A conflicting size, including an explicit zero for a fixed-size upload,
+returns <code>ConfigInvalid</code>. S3 reuses consecutive parts starting at part 1 only
+while each part has exactly that size. Replay from the first gap or size
+mismatch, even if later parts have the expected size.</p>
+<p>With no initial chunk size or an explicit zero, write boundaries can vary.
+Only part 1 has a known source offset after repeated restarts. S3 reuses it
+if it meets the multipart minimum (5 MiB). Otherwise replay from byte zero.
+Keep the size omitted or zero on restart. The checkpoint also lets the
+caller reopen and abort the upload even when no part can be reused.</p>
+</div></details></section></div></main></body></html>
