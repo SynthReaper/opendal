@@ -23,7 +23,6 @@
 //! it easier to develop services and layers outside opendal.
 
 mod header;
-mod md5;
 pub use header::build_header_value;
 pub use header::format_authorization_by_basic;
 pub use header::format_authorization_by_bearer;

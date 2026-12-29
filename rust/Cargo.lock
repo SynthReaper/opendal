@@ -6982,6 +6982,7 @@ dependencies = [
  "jiff",
  "log",
  "logforth",
+ "md5",
  "opendal-executor-tokio",
  "percent-encoding",
  "pretty_assertions",

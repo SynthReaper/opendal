@@ -95,6 +95,7 @@ jiff = { version = "1.0.1", default-features = false, features = [
   "serde",
 ] }
 log = { workspace = true }
+md5 = "0.8.1"
 percent-encoding = "2"
 quick-xml = { workspace = true, features = ["serialize", "overlapped-lists"] }
 reqsign = { version = "0.21.0", default-features = false, optional = true }

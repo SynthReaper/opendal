@@ -38,8 +38,6 @@ use http::header::RETRY_AFTER;
 use jiff::ToSpan;
 use jiff::tz::Offset;
 
-use super::md5::Md5;
-
 use crate::EntryMode;
 use crate::Error;
 use crate::ErrorKind;
@@ -340,27 +338,23 @@ pub fn parse_prefixed_headers(headers: &HeaderMap, prefix: &str) -> HashMap<Stri
         .collect()
 }
 
-/// format content md5 header by given input.
+/// Return the Base64-encoded `Content-MD5` header value for a byte slice.
 pub fn format_content_md5(bs: &[u8]) -> String {
-    let mut hasher = Md5::new();
-    hasher.update(bs);
-
-    general_purpose::STANDARD.encode(hasher.finalize())
+    general_purpose::STANDARD.encode(md5::compute(bs).0)
 }
 
-/// format content md5 header by given iter of bytes.
+/// Return the Base64-encoded `Content-MD5` header value for a sequence of chunks.
 pub fn format_content_md5_iter<I>(bs: I) -> String
 where
     I: IntoIterator,
     I::Item: AsRef<[u8]>,
 {
-    let mut hasher = Md5::new();
-
-    for b in bs {
-        hasher.update(b.as_ref());
+    let mut context = md5::Context::new();
+    for chunk in bs {
+        context.consume(chunk);
     }
 
-    general_purpose::STANDARD.encode(hasher.finalize())
+    general_purpose::STANDARD.encode(context.finalize().0)
 }
 
 /// format authorization header by basic auth.
@@ -547,11 +541,26 @@ mod tests {
         assert_eq!(parse_retry_after(&headers, now), None);
     }
 
-    /// Test cases is from https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObjects.html
     #[test]
     fn test_format_content_md5() {
-        let cases = vec![(
-            r#"<Delete>
+        let cases = [
+            // RFC 1321, Appendix A.5, with the digests encoded as Base64.
+            ("", "1B2M2Y8AsgTpgAmY7PhCfg=="),
+            ("a", "DMF1ucDxtqgxw5niaXcmYQ=="),
+            ("abc", "kAFQmDzST7DWlj99KOF/cg=="),
+            ("message digest", "+WtpfXy3k41SWi8xqvFh0A=="),
+            ("abcdefghijklmnopqrstuvwxyz", "w/zT12GS5AB9+0lsymfhOw=="),
+            (
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+                "0XSrmNJ32fWlYRwsn0Gdnw==",
+            ),
+            (
+                "12345678901234567890123456789012345678901234567890123456789012345678901234567890",
+                "V+30oivjyVWsSdouIQe2eg==",
+            ),
+            // https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObjects.html
+            (
+                r#"<Delete>
 <Object>
  <Key>sample1.txt</Key>
  </Object>
@@ -559,16 +568,54 @@ mod tests {
    <Key>sample2.txt</Key>
  </Object>
  </Delete>"#,
-            "WOctCY1SS662e7ziElh4cw==",
-        )];
+                "WOctCY1SS662e7ziElh4cw==",
+            ),
+        ];
 
         for (input, expected) in cases {
-            let actual = format_content_md5(input.as_bytes());
-
-            assert_eq!(actual, expected);
+            assert_eq!(format_content_md5(input.as_bytes()), expected);
             assert_eq!(
                 format_content_md5_iter(input.as_bytes().chunks(7)),
                 expected
+            );
+        }
+    }
+
+    #[test]
+    fn test_content_md5_block_and_padding_boundaries() {
+        let cases = [
+            (55, "aRLuZf/y2fnOJQjN34vNoA=="),
+            (56, "Uf3RrNpyQF39+gP8uFiW1w=="),
+            (57, "UyDvTBfvNKDPLbdjM40l6w=="),
+            (63, "SKYpUiGQLo4JOPdzpxhecg=="),
+            (64, "stP1a8GX/ZhdWWUHm15xSA=="),
+            (65, "i9cFOAHHaEIPr4FvrbqXHA=="),
+            (119, "HHciUYmaf/AHQAuIjWsgQg=="),
+            (120, "t7oe/GAi6e0nLwC4gx4m5g=="),
+            (121, "sLLXGag424d7bWVxo5oc3A=="),
+            (127, "hAKyHnvHkGSTuuDawBfx+Q=="),
+            (128, "N+/wGGa6P1OEIbMLfL78rA=="),
+            (129, "RvmGaShHVY/Diwzs5ZHCDw=="),
+        ];
+
+        for (len, expected) in cases {
+            let data: Vec<u8> = (0..len).collect();
+            assert_eq!(format_content_md5(&data), expected, "len={len}");
+        }
+    }
+
+    #[test]
+    fn test_content_md5_streaming_chunk_splits() {
+        let data: Vec<u8> = (0..300).map(|i| (i % 251) as u8).collect();
+        let expected = format_content_md5(&data);
+
+        for chunk_size in [1, 2, 3, 7, 13, 31, 55, 56, 63, 64, 65, 128, 300] {
+            let chunks = std::iter::once(&[][..])
+                .chain(data.chunks(chunk_size).flat_map(|chunk| [chunk, &[]]));
+            assert_eq!(
+                format_content_md5_iter(chunks),
+                expected,
+                "chunk_size={chunk_size}"
             );
         }
     }

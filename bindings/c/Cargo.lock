@@ -3364,6 +3364,7 @@ dependencies = [
  "http",
  "jiff",
  "log",
+ "md5",
  "percent-encoding",
  "quick-xml 0.43.0",
  "reqsign",
